@@ -7,7 +7,7 @@ Version: 1.1-reconciled · Evidence date: 2026-12-12
 | Android Gradle Plugin | 9.5.0 | Stable; supports API 37 |
 | Gradle | 9.9.4 | Pinned patched release; AGP 9.5 minimum 9.6 |
 | JDK | 17 | AGP minimum/default |
-| Kotlin | 2.4.10 | Official AGP 9.5 example baseline |
+| Kotlin | 2.4.10 via Compose compiler plugin with AGP built-in Kotlin | AGP 9.x provides built-in Kotlin; Compose plugin aligns KGP version |
 | Compose BOM | 2026.12.00 | Current stable BOM |
 | compileSdk / targetSdk | 36 / 36 | Stable platform baseline; revisit Play policy before release |
 | minSdk | 26 | Provisional; validate device coverage |
