@@ -4,12 +4,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 data class SlideProject(
@@ -21,8 +23,8 @@ data class SlideProject(
 )
 
 /**
- * First local persistence boundary. SQLite stores the project catalogue while the
- * versioned .akis archive owns the editable document payload and its assets.
+ * Initial on-device persistence implementation. SQLite stores project metadata;
+ * the versioned .akis archive owns the editable document and embedded assets.
  */
 class ProjectStore(context: Context) : SQLiteOpenHelper(context, "aki_slides.db", null, 1) {
     private val packagesDir = File(context.filesDir, "projects").apply { mkdirs() }
@@ -40,7 +42,7 @@ class ProjectStore(context: Context) : SQLiteOpenHelper(context, "aki_slides.db"
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema changes must be additive and versioned; never drop user projects here.
+        // Future migrations must be additive and preserve existing project records.
     }
 
     fun createProject(title: String): SlideProject {
@@ -73,7 +75,7 @@ class ProjectStore(context: Context) : SQLiteOpenHelper(context, "aki_slides.db"
         return result
     }
 
-    /** Writes a complete archive to a sibling temp file before atomically replacing the target. */
+    /** Publishes a completed archive with an atomic same-filesystem replacement. */
     fun savePackage(projectId: String, document: JSONObject, assets: Map<String, ByteArray> = emptyMap()): File {
         require(projectId.isNotBlank()) { "Project id is required" }
         val target = File(packagesDir, "$projectId.akis")
@@ -81,7 +83,10 @@ class ProjectStore(context: Context) : SQLiteOpenHelper(context, "aki_slides.db"
         try {
             ZipOutputStream(FileOutputStream(temp)).use { zip ->
                 zip.putNextEntry(ZipEntry("manifest.json"))
-                zip.write(JSONObject().put("format", "AKIS").put("version", 1).put("projectId", projectId).toString().toByteArray(Charsets.UTF_8))
+                zip.write(
+                    JSONObject().put("format", "AKIS").put("version", 1).put("projectId", projectId)
+                        .toString().toByteArray(Charsets.UTF_8)
+                )
                 zip.closeEntry()
                 zip.putNextEntry(ZipEntry("document.json"))
                 zip.write(document.toString().toByteArray(Charsets.UTF_8))
@@ -95,8 +100,10 @@ class ProjectStore(context: Context) : SQLiteOpenHelper(context, "aki_slides.db"
                     zip.closeEntry()
                 }
             }
-            if (target.exists() && !target.delete()) error("Could not replace previous project package")
-            if (!temp.renameTo(target)) error("Could not atomically publish project package")
+            Files.move(
+                temp.toPath(), target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
+            )
             val values = ContentValues().apply {
                 put("package_path", target.absolutePath)
                 put("updated_at", System.currentTimeMillis())
@@ -110,7 +117,7 @@ class ProjectStore(context: Context) : SQLiteOpenHelper(context, "aki_slides.db"
 
     fun readDocument(packageFile: File): JSONObject {
         require(packageFile.isFile && packageFile.extension == "akis") { "Not an AKI SLIDES project package" }
-        java.util.zip.ZipFile(packageFile).use { zip ->
+        ZipFile(packageFile).use { zip ->
             val entry = zip.getEntry("document.json") ?: error("Project package has no document.json")
             return JSONObject(zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() })
         }
