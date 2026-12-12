@@ -1,14 +1,11 @@
 package com.akitech.akislides.data
 
-import android.content.ContentValues
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import androidx.room.Room
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -23,68 +20,55 @@ data class SlideProject(
 )
 
 /**
- * Initial on-device persistence implementation. SQLite stores project metadata;
- * the versioned .akis archive owns the editable document and embedded assets.
+ * Room-backed project catalogue and versioned native package store.
+ * Callers perform disk/database operations on their IO executor.
  */
-class ProjectStore(context: Context) : SQLiteOpenHelper(context, "aki_slides.db", null, 1) {
-    private val packagesDir = File(context.filesDir, "projects").apply { mkdirs() }
-
-    override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL(
-            """CREATE TABLE projects (
-                id TEXT PRIMARY KEY NOT NULL,
-                title TEXT NOT NULL,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                package_path TEXT
-            )""".trimIndent()
-        )
-    }
-
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Future migrations must be additive and preserve existing project records.
-    }
+class ProjectStore(
+    context: Context,
+    databaseName: String = DATABASE_NAME,
+    packageRoot: File = File(context.filesDir, "projects")
+) : AutoCloseable {
+    private val database = Room.databaseBuilder(context, AkiDatabase::class.java, databaseName)
+        .addMigrations(AkiDatabase.MIGRATION_1_2)
+        .build()
+    private val dao = database.projectDao()
+    private val packagesDir = packageRoot.apply { mkdirs() }
 
     fun createProject(title: String): SlideProject {
         val cleanTitle = title.trim().ifEmpty { "Untitled presentation" }
         val now = System.currentTimeMillis()
-        val project = SlideProject(UUID.randomUUID().toString(), cleanTitle, now, now, null)
-        val values = ContentValues().apply {
-            put("id", project.id)
-            put("title", project.title)
-            put("created_at", project.createdAt)
-            put("updated_at", project.updatedAt)
-        }
-        writableDatabase.insertOrThrow("projects", null, values)
-        return project
+        val project = ProjectEntity(
+            projectId = UUID.randomUUID().toString(),
+            name = cleanTitle,
+            packageUri = "",
+            createdAt = now,
+            modifiedAt = now,
+            activeRevisionId = null
+        )
+        dao.insertProject(project)
+        dao.touchRecent(RecentProjectEntity(project.projectId, now))
+        return project.toModel()
     }
 
-    fun listProjects(): List<SlideProject> {
-        val result = mutableListOf<SlideProject>()
-        readableDatabase.query(
-            "projects", arrayOf("id", "title", "created_at", "updated_at", "package_path"),
-            null, null, null, null, "updated_at DESC"
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                result += SlideProject(
-                    cursor.getString(0), cursor.getString(1), cursor.getLong(2),
-                    cursor.getLong(3), if (cursor.isNull(4)) null else cursor.getString(4)
-                )
-            }
-        }
-        return result
-    }
+    fun listProjects(): List<SlideProject> = dao.listProjects().map { it.toModel() }
 
-    /** Publishes a completed archive with an atomic same-filesystem replacement. */
+    /**
+     * A complete archive is closed and validated before it is atomically published.
+     * The database revision row and active-package pointer then advance in one Room transaction.
+     */
     fun savePackage(projectId: String, document: JSONObject, assets: Map<String, ByteArray> = emptyMap()): File {
         require(projectId.isNotBlank()) { "Project id is required" }
+        require(dao.findProject(projectId) != null) { "Project does not exist" }
+        val schemaVersion = document.optInt("schemaVersion", 1)
+        require(schemaVersion > 0) { "Document schema version must be positive" }
         val target = File(packagesDir, "$projectId.akis")
         val temp = File(packagesDir, ".$projectId.${UUID.randomUUID()}.tmp")
         try {
             ZipOutputStream(FileOutputStream(temp)).use { zip ->
                 zip.putNextEntry(ZipEntry("manifest.json"))
                 zip.write(
-                    JSONObject().put("format", "AKIS").put("version", 1).put("projectId", projectId)
+                    JSONObject().put("format", "AKIS").put("version", 1)
+                        .put("projectId", projectId).put("documentSchemaVersion", schemaVersion)
                         .toString().toByteArray(Charsets.UTF_8)
                 )
                 zip.closeEntry()
@@ -100,26 +84,104 @@ class ProjectStore(context: Context) : SQLiteOpenHelper(context, "aki_slides.db"
                     zip.closeEntry()
                 }
             }
-            Files.move(
+            validatePackage(temp, projectId)
+            java.nio.file.Files.move(
                 temp.toPath(), target.toPath(),
-                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
             )
-            val values = ContentValues().apply {
-                put("package_path", target.absolutePath)
-                put("updated_at", System.currentTimeMillis())
-            }
-            writableDatabase.update("projects", values, "id = ?", arrayOf(projectId))
+            val hash = sha256(target)
+            dao.commitPackageRevision(
+                projectId = projectId,
+                packageUri = target.absolutePath,
+                packageHash = hash,
+                schemaVersion = schemaVersion,
+                now = System.currentTimeMillis()
+            )
             return target
         } finally {
             if (temp.exists()) temp.delete()
         }
     }
 
+    /** Validates the active archive after restart and records its recovery outcome. */
+    fun recoverPackage(projectId: String): File? {
+        val project = dao.findProject(projectId) ?: return null
+        val packageFile = project.packageUri.takeIf { it.isNotBlank() }?.let(::File)
+        val now = System.currentTimeMillis()
+        val valid = packageFile?.takeIf { it.isFile && runCatching { validatePackage(it, projectId) }.isSuccess }
+        dao.insertRecovery(
+            RecoveryEntity(
+                recoveryId = UUID.randomUUID().toString(),
+                projectId = projectId,
+                baseRevisionId = project.activeRevisionId,
+                journalUri = packageFile?.absolutePath ?: "",
+                checksum = valid?.let(::sha256) ?: "",
+                createdAt = now,
+                state = if (valid != null) "RECOVERED" else "NEEDS_REPAIR"
+            )
+        )
+        // An incomplete temporary archive is never promoted over the last valid package.
+        packagesDir.listFiles()?.filter { it.name.startsWith(".$projectId.") && it.name.endsWith(".tmp") }
+            ?.forEach { it.delete() }
+        return valid
+    }
+
+    fun recoveryRecords(projectId: String): List<RecoveryEntity> = dao.recoveryRecords(projectId)
+
     fun readDocument(packageFile: File): JSONObject {
-        require(packageFile.isFile && packageFile.extension == "akis") { "Not an AKI SLIDES project package" }
-        ZipFile(packageFile).use { zip ->
-            val entry = zip.getEntry("document.json") ?: error("Project package has no document.json")
-            return JSONObject(zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() })
+        require(packageFile.isFile && packageFile.extension == "akis") {
+            "Not an AKI SLIDES project package"
         }
+        ZipFile(packageFile).use { zip ->
+            val manifestEntry = zip.getEntry("manifest.json") ?: error("Project package has no manifest")
+            val manifest = JSONObject(zip.getInputStream(manifestEntry).bufferedReader(Charsets.UTF_8).use { it.readText() })
+            require(manifest.optString("format") == "AKIS" && manifest.optInt("version") == 1) {
+                "Unsupported AKI SLIDES package format"
+            }
+            val documentEntry = zip.getEntry("document.json") ?: error("Project package has no document.json")
+            return JSONObject(zip.getInputStream(documentEntry).bufferedReader(Charsets.UTF_8).use { it.readText() })
+        }
+    }
+
+    private fun validatePackage(file: File, expectedProjectId: String) {
+        ZipFile(file).use { zip ->
+            val manifestEntry = zip.getEntry("manifest.json") ?: error("Project package has no manifest")
+            val manifest = JSONObject(zip.getInputStream(manifestEntry).bufferedReader(Charsets.UTF_8).use { it.readText() })
+            require(manifest.optString("format") == "AKIS") { "Invalid package format" }
+            require(manifest.optInt("version") == 1) { "Unsupported package version" }
+            require(manifest.optString("projectId") == expectedProjectId) { "Package project identity mismatch" }
+            val documentEntry = zip.getEntry("document.json") ?: error("Project package has no document")
+            JSONObject(zip.getInputStream(documentEntry).bufferedReader(Charsets.UTF_8).use { it.readText() })
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun ProjectEntity.toModel() = SlideProject(
+        id = projectId,
+        title = name,
+        createdAt = createdAt,
+        updatedAt = modifiedAt,
+        packagePath = packageUri.takeIf { it.isNotBlank() }
+    )
+
+    override fun close() {
+        database.close()
+    }
+
+    companion object {
+        const val DATABASE_NAME = "aki_slides.db"
     }
 }
