@@ -26,11 +26,12 @@ data class SlideProject(
 class ProjectStore(
     context: Context,
     databaseName: String = DATABASE_NAME,
-    packageRoot: File = File(context.filesDir, "projects")
+    packageRoot: File = File(context.filesDir, "projects"),
+    allowMainThreadQueriesForTests: Boolean = false
 ) : AutoCloseable {
-    private val database = Room.databaseBuilder(context, AkiDatabase::class.java, databaseName)
+    private val databaseBuilder = Room.databaseBuilder(context, AkiDatabase::class.java, databaseName)
         .addMigrations(AkiDatabase.MIGRATION_1_2)
-        .build()
+    private val database = (if (allowMainThreadQueriesForTests) databaseBuilder.allowMainThreadQueries() else databaseBuilder).build()
     private val dao = database.projectDao()
     private val packagesDir = packageRoot.apply { mkdirs() }
 
