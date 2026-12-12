@@ -1,0 +1,40 @@
+name: Documentation checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    name: Validate documentation and JSON contracts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Validate JSON files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find schemas design -type f -name '*.json' -print 2>/dev/null | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No JSON contract files found."
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            echo "Checking $file"
+            python -m json.tool "$file" >/dev/null
+          done
+
+      - name: Check required project documents
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in README.md CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md docs/architecture/PROJECT-ROADMAP.md docs/integration/IROKA-INTEGRATION-BOUNDARY.md; do
+            test -s "$file" || { echo "Missing or empty: $file"; exit 1; }
+          done
