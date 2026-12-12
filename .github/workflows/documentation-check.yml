@@ -22,8 +22,8 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t files < <(find schemas design -type f -name '*.json' -print 2>/dev/null | sort)
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "No JSON contract files found."
+          if [ "${#files[@]}" -lt 4 ]; then
+            echo "Expected at least four JSON schema/design contract files; found ${#files[@]}."
             exit 1
           fi
           for file in "${files[@]}"; do
