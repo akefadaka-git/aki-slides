@@ -24,7 +24,10 @@ data class SlideElement(
     val fontSize: Float = 24f,
     val color: String = "#202124",
     val bold: Boolean = false,
-    val alignment: String = "start"
+    val alignment: String = "start",
+    val fillColor: String = "#FFCA28",
+    val strokeColor: String = "#202124",
+    val strokeWidth: Float = 2f
 )
 
 sealed interface DocumentValidation {
@@ -54,6 +57,10 @@ object PresentationDocumentValidator {
             if (!element.fontSize.isFinite() || element.fontSize !in 1f..256f) errors += "Element font size must be between 1 and 256"
             if (!element.color.matches(Regex("^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"))) errors += "Element color must be a 6- or 8-digit hex value"
             if (element.alignment !in setOf("start", "center", "end")) errors += "Element alignment is invalid"
+            if (element.type !in setOf("text", "rectangle", "ellipse", "line")) errors += "Element type is invalid"
+            if (!element.strokeWidth.isFinite() || element.strokeWidth !in 0f..64f) errors += "Element stroke width must be between 0 and 64"
+            if (!element.fillColor.matches(Regex("^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"))) errors += "Element fill color must be a 6- or 8-digit hex value"
+            if (!element.strokeColor.matches(Regex("^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"))) errors += "Element stroke color must be a 6- or 8-digit hex value"
         }
         return if (errors.isEmpty()) DocumentValidation.Valid else DocumentValidation.Invalid(errors)
     }

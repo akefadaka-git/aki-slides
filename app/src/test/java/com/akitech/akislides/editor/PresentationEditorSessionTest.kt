@@ -72,6 +72,23 @@ class PresentationEditorSessionTest {
         assertEquals(original, editor.document)
     }
 
+    @Test fun addsShapeObjectsWithGeometryAndUndoRedo() {
+        val editor = session()
+        val rectangle = editor.addShape("slide-1", "rectangle")
+        editor.addShape("slide-1", "ellipse")
+        editor.addShape("slide-1", "line")
+        val objects = editor.document.slides.single().elements
+        assertEquals(listOf("rectangle", "ellipse", "line"), objects.map { it.type })
+        assertEquals(rectangle, objects[0].id)
+        assertEquals(100f, objects[1].width)
+        assertEquals(4f, objects[2].height)
+        assertTrue(editor.undo())
+        assertEquals(2, editor.document.slides.single().elements.size)
+        assertTrue(editor.redo())
+        assertEquals(3, editor.document.slides.single().elements.size)
+        assertThrows(IllegalArgumentException::class.java) { editor.addShape("slide-1", "triangle") }
+    }
+
     @Test fun rejectsInvalidTargetsAndBlankTitles() {
         val editor = session()
         assertThrows(IllegalArgumentException::class.java) { editor.addText("missing", "x") }

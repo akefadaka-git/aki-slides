@@ -7,6 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -256,6 +260,9 @@ private fun EditorScreen(
                     status = "Text box added."
                 }
             }) { Text("Add text") }
+            Button(onClick = { selectedSlideId.takeIf { it.isNotBlank() }?.let { selectedElementId = session.addShape(it, "rectangle"); document = session.document; status = "Rectangle added." } }) { Text("Rectangle") }
+            Button(onClick = { selectedSlideId.takeIf { it.isNotBlank() }?.let { selectedElementId = session.addShape(it, "ellipse"); document = session.document; status = "Ellipse added." } }) { Text("Ellipse") }
+            Button(onClick = { selectedSlideId.takeIf { it.isNotBlank() }?.let { selectedElementId = session.addShape(it, "line"); document = session.document; status = "Line added." } }) { Text("Line") }
             Button(enabled = session.canUndo, onClick = {
                 if (session.undo()) {
                     document = session.document
@@ -294,35 +301,61 @@ private fun EditorScreen(
                     Text("Blank slide", color = Color.DarkGray, modifier = Modifier.align(Alignment.Center))
                 } else selectedSlide.elements.forEach { element ->
                     val selected = element.id == selectedElementId
-                    Box(Modifier.offset((element.x * scale).dp, (element.y * scale).dp)
+                    var dragPosition by remember(element.id, element.x, element.y) { mutableStateOf(Offset(element.x, element.y)) }
+                    val objectShape = if (element.type == "ellipse") CircleShape else RoundedCornerShape(3.dp)
+                    Box(Modifier.offset((dragPosition.x * scale).dp, (dragPosition.y * scale).dp)
                         .width((element.width * scale).dp).height((element.height * scale).dp)
-                        .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF356AE6) else Color.LightGray, RoundedCornerShape(3.dp))
+                        .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF356AE6) else Color.LightGray, objectShape)
+                        .pointerInput(element.id, scale) {
+                            detectDragGestures(onDragEnd = {
+                                val boundedX = dragPosition.x.coerceIn(0f, (360f - element.width).coerceAtLeast(0f))
+                                val boundedY = dragPosition.y.coerceIn(0f, (202.5f - element.height).coerceAtLeast(0f))
+                                runCatching { session.updateGeometry(element.id, boundedX, boundedY, element.width, element.height, element.rotation) }
+                                    .onSuccess { document = session.document; dragPosition = Offset(boundedX, boundedY); status = "Object moved." }
+                                    .onFailure { status = it.message ?: "Move failed." }
+                            }) { change, amount ->
+                                change.consume()
+                                dragPosition += amount / scale
+                            }
+                        }
                         .clickable {
                             selectedElementId = element.id; textDraft = element.text.orEmpty()
                             xDraft = element.x.toString(); yDraft = element.y.toString()
                             widthDraft = element.width.toString(); heightDraft = element.height.toString()
                             fontSizeDraft = element.fontSize.toString(); colorDraft = element.color
                         }.padding(4.dp), contentAlignment = Alignment.CenterStart) {
-                        Text(element.text.orEmpty(),
-                            color = runCatching { Color(android.graphics.Color.parseColor(element.color)) }.getOrDefault(Color.DarkGray),
-                            fontSize = (element.fontSize * scale).coerceIn(8f, 36f).sp,
-                            fontWeight = if (element.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
-                            textAlign = when (element.alignment) { "center" -> androidx.compose.ui.text.style.TextAlign.Center; "end" -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start })
+                        if (element.type == "text") {
+                            Text(element.text.orEmpty(),
+                                color = runCatching { Color(android.graphics.Color.parseColor(element.color)) }.getOrDefault(Color.DarkGray),
+                                fontSize = (element.fontSize * scale).coerceIn(8f, 36f).sp,
+                                fontWeight = if (element.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                                textAlign = when (element.alignment) { "center" -> androidx.compose.ui.text.style.TextAlign.Center; "end" -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start })
+                        } else {
+                            val fill = runCatching { Color(android.graphics.Color.parseColor(element.fillColor)) }.getOrDefault(Color(0xFFFFCA28))
+                            val stroke = runCatching { Color(android.graphics.Color.parseColor(element.strokeColor)) }.getOrDefault(Color.DarkGray)
+                            if (element.type == "line") {
+                                Box(Modifier.fillMaxWidth().height((element.height * scale).coerceAtLeast(1f).dp).background(stroke))
+                            } else {
+                                Box(Modifier.fillMaxSize().background(fill, objectShape).border((element.strokeWidth * scale).coerceAtLeast(0f).dp, stroke, objectShape))
+                            }
+                        }
                     }
                 }
             }
         }
         if (selectedElement != null) {
             Text("Object inspector", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = textDraft, onValueChange = { textDraft = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("Selected text") }
-            )
-            Button(onClick = {
-                runCatching { session.updateText(selectedElement.id, textDraft) }
-                    .onSuccess { document = session.document; status = "Text updated." }
-                    .onFailure { status = it.message ?: "Text update failed." }
-            }) { Text("Apply text") }
+            if (selectedElement.type == "text") {
+                OutlinedTextField(value = textDraft, onValueChange = { textDraft = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Selected text") })
+                Button(onClick = {
+                    runCatching { session.updateText(selectedElement.id, textDraft) }
+                        .onSuccess { document = session.document; status = "Text updated." }
+                        .onFailure { status = it.message ?: "Text update failed." }
+                }) { Text("Apply text") }
+            } else {
+                Text("Shape: ${selectedElement.type}. Drag it on the canvas to reposition.")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(xDraft, { xDraft = it }, Modifier.weight(1f), label = { Text("X") }, singleLine = true)
                 OutlinedTextField(yDraft, { yDraft = it }, Modifier.weight(1f), label = { Text("Y") }, singleLine = true)
@@ -378,7 +411,8 @@ private fun documentToJson(document: PresentationDocument): JSONObject {
             elements.put(JSONObject().put("id", element.id).put("type", element.type).put("text", element.text)
                 .put("x", element.x.toDouble()).put("y", element.y.toDouble()).put("width", element.width.toDouble())
                 .put("height", element.height.toDouble()).put("rotation", element.rotation.toDouble())
-                .put("fontSize", element.fontSize.toDouble()).put("color", element.color).put("bold", element.bold).put("alignment", element.alignment))
+                .put("fontSize", element.fontSize.toDouble()).put("color", element.color).put("bold", element.bold).put("alignment", element.alignment)
+                .put("fillColor", element.fillColor).put("strokeColor", element.strokeColor).put("strokeWidth", element.strokeWidth.toDouble()))
         }
         slides.put(JSONObject().put("id", slide.id).put("elements", elements))
     }
@@ -405,7 +439,10 @@ private fun jsonToDocument(json: JSONObject): PresentationDocument {
                 width = element.optDouble("width", 312.0).toFloat(), height = element.optDouble("height", 80.0).toFloat(),
                 rotation = element.optDouble("rotation", 0.0).toFloat(), fontSize = element.optDouble("fontSize", 24.0).toFloat(),
                 color = element.optString("color", "#202124"), bold = element.optBoolean("bold", false),
-                alignment = element.optString("alignment", "start")
+                alignment = element.optString("alignment", "start"),
+                fillColor = element.optString("fillColor", "#FFCA28"),
+                strokeColor = element.optString("strokeColor", "#202124"),
+                strokeWidth = element.optDouble("strokeWidth", 2.0).toFloat()
             )
         }
         Slide(id = slideJson.optString("id"), elements = elements)

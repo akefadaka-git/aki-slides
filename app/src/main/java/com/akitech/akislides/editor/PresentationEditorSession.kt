@@ -44,6 +44,21 @@ class PresentationEditorSession(initial: PresentationDocument) {
         return id
     }
 
+    fun addShape(slideId: String, type: String): String {
+        require(type in setOf("rectangle", "ellipse", "line")) { "Unsupported shape type" }
+        require(current.slides.any { it.id == slideId }) { "Slide does not exist" }
+        val id = "element-${UUID.randomUUID()}"
+        val shape = when (type) {
+            "ellipse" -> SlideElement(id = id, type = type, x = 36f, y = 36f, width = 100f, height = 100f)
+            "line" -> SlideElement(id = id, type = type, x = 36f, y = 36f, width = 180f, height = 4f, fillColor = "#202124", strokeColor = "#202124", strokeWidth = 0f)
+            else -> SlideElement(id = id, type = type, x = 36f, y = 36f, width = 140f, height = 90f)
+        }
+        commit(current.copy(slides = current.slides.map { slide ->
+            if (slide.id == slideId) slide.copy(elements = slide.elements + shape) else slide
+        }))
+        return id
+    }
+
     fun updateText(elementId: String, text: String) {
         require(current.slides.any { slide -> slide.elements.any { it.id == elementId } }) {
             "Text element does not exist"
