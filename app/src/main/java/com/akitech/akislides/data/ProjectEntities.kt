@@ -26,7 +26,7 @@ data class ProjectEntity(
         entity = ProjectEntity::class, parentColumns = ["project_id"],
         childColumns = ["project_id"], onDelete = ForeignKey.CASCADE
     )],
-    indices = [Index(value = ["project_id", "revision_number"], unique = true), Index("project_id")]
+    indices = [Index(value = ["project_id", "revision_number"], unique = true), Index(value = ["project_id"])]
 )
 data class RevisionEntity(
     @PrimaryKey @ColumnInfo(name = "revision_id") val revisionId: String,
