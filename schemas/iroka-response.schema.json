@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://akitech.example/schemas/aki-slides/iroka-response.schema.json",
+  "title": "AKI SLIDES IROKA Response Envelope (proposed)",
+  "type": "object",
+  "required": ["schemaVersion", "requestId", "status", "requiresUserReview"],
+  "properties": {
+    "schemaVersion": {"type": "integer", "minimum": 1},
+    "requestId": {"type": "string", "minLength": 1},
+    "status": {"enum": ["accepted", "denied", "pending", "error"]},
+    "decision": {"type": ["string", "null"]},
+    "result": {},
+    "proposals": {"type": "array"},
+    "confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "requiresUserReview": {"type": "boolean"},
+    "auditReference": {"type": ["string", "null"]},
+    "policyVersion": {"type": ["string", "null"]},
+    "issuedAt": {"type": ["string", "null"], "format": "date-time"}
+  },
+  "additionalProperties": false
+}
