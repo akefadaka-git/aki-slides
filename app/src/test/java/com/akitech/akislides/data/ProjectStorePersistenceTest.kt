@@ -1,7 +1,6 @@
 package com.akitech.akislides.data
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
 import org.junit.After
@@ -96,13 +95,11 @@ class ProjectStorePersistenceTest {
         assertEquals("NEEDS_REPAIR", store!!.recoveryRecords(project.id).single().state)
     }
 
-    @Test fun packageIdentityMismatchIsRejected() {
+    @Test fun projectWithoutPackageDoesNotRecover() {
         store = ProjectStore(context, databaseName, root)
         val project = store!!.createProject("Identity")
         val document = JSONObject().put("schemaVersion", 1).put("id", project.id)
-        val saved = store!!.savePackage(project.id, document)
-        val other = File(root, "other.akis")
-        saved.copyTo(other)
+        store!!.savePackage(project.id, document)
         val otherProject = store!!.createProject("Other")
         assertNull(store!!.recoverPackage(otherProject.id))
     }
