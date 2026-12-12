@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "AKI NEXUS",
+  "version": 1,
+  "themes": {
+    "dark": {
+      "background": "#10111A",
+      "surface": "#191B29",
+      "surfaceElevated": "#22253A",
+      "textPrimary": "#F5F6FA",
+      "textSecondary": "#B8BDCC",
+      "accent": "#8B7CFF",
+      "accentSecondary": "#35C8E8"
+    },
+    "light": {
+      "background": "#F7F8FC",
+      "surface": "#FFFFFF",
+      "surfaceElevated": "#EEF0F8",
+      "textPrimary": "#171927",
+      "textSecondary": "#555B70",
+      "accent": "#6254D9",
+      "accentSecondary": "#087F9B"
+    }
+  },
+  "spacingDp": [4, 8, 12, 16, 20, 24, 32, 40, 48, 64],
+  "minimumTouchTargetDp": 48,
+  "principles": ["legibility-first", "accessible-contrast", "reduced-motion", "responsive-layout", "ethiopic-script-support"]
+}
