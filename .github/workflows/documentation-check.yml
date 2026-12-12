@@ -2,7 +2,7 @@ name: Documentation checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, integration/a1-import-reconciliation]
   pull_request:
   workflow_dispatch:
 

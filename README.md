@@ -4,7 +4,7 @@
 
 AKI SLIDES is an Android-first visual communication and multimedia production platform by **AKI Tech PLC**. It combines presentation authoring, graphic design, 2D/3D motion, live presenting, rehearsal, recording and media production in one coherent creative workspace.
 
-> Project status: **A1 specification draft — not frozen.** This repository currently contains product and engineering foundations; it is not yet a runnable Android application.
+> Project status: **A1 baseline frozen at v1.1-reconciled; A2 assessment completed; A3 foundation started.** The Android app scaffold is present. Feature scope remains early-stage and is not a production release.
 
 ## Product pillars
 
