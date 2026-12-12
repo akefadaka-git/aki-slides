@@ -46,7 +46,7 @@ class ProjectStorePersistenceTest {
         )
         legacy.execSQL(
             "INSERT INTO projects(id,title,created_at,updated_at,package_path) VALUES(?,?,?,?,?)",
-            arrayOf("legacy-1", "Legacy deck", 100L, 200L, "/old/files/legacy-1.akis")
+            arrayOf<Any?>("legacy-1", "Legacy deck", 100L, 200L, "/old/files/legacy-1.akis")
         )
         legacy.version = 1
         legacy.close()
