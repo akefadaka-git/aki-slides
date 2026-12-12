@@ -15,7 +15,16 @@ data class Slide(
 data class SlideElement(
     val id: String,
     val type: String,
-    val text: String? = null
+    val text: String? = null,
+    val x: Float = 24f,
+    val y: Float = 24f,
+    val width: Float = 312f,
+    val height: Float = 80f,
+    val rotation: Float = 0f,
+    val fontSize: Float = 24f,
+    val color: String = "#202124",
+    val bold: Boolean = false,
+    val alignment: String = "start"
 )
 
 sealed interface DocumentValidation {
@@ -38,6 +47,14 @@ object PresentationDocumentValidator {
         if (elementIds.any(String::isBlank)) errors += "Element IDs must not be blank"
         if (elementIds.distinct().size != elementIds.size) errors += "Element IDs must be unique"
 
+        document.slides.flatMap { it.elements }.forEach { element ->
+            if (!element.x.isFinite() || !element.y.isFinite() || element.x !in 0f..10000f || element.y !in 0f..10000f) errors += "Element position must be finite and within bounds"
+            if (!element.width.isFinite() || !element.height.isFinite() || element.width !in 1f..10000f || element.height !in 1f..10000f) errors += "Element dimensions must be finite, positive and within bounds"
+            if (!element.rotation.isFinite() || element.rotation !in -360f..360f) errors += "Element rotation must be between -360 and 360 degrees"
+            if (!element.fontSize.isFinite() || element.fontSize !in 1f..256f) errors += "Element font size must be between 1 and 256"
+            if (!element.color.matches(Regex("^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"))) errors += "Element color must be a 6- or 8-digit hex value"
+            if (element.alignment !in setOf("start", "center", "end")) errors += "Element alignment is invalid"
+        }
         return if (errors.isEmpty()) DocumentValidation.Valid else DocumentValidation.Invalid(errors)
     }
 }

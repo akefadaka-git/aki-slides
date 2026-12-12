@@ -5,6 +5,18 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -194,6 +206,12 @@ private fun EditorScreen(
     var selectedElementId by remember(project.id) { mutableStateOf<String?>(null) }
     var titleDraft by remember(project.id) { mutableStateOf(initialDocument.title) }
     var textDraft by remember(project.id) { mutableStateOf("") }
+    var xDraft by remember(project.id) { mutableStateOf("24") }
+    var yDraft by remember(project.id) { mutableStateOf("24") }
+    var widthDraft by remember(project.id) { mutableStateOf("312") }
+    var heightDraft by remember(project.id) { mutableStateOf("80") }
+    var fontSizeDraft by remember(project.id) { mutableStateOf("24") }
+    var colorDraft by remember(project.id) { mutableStateOf("#202124") }
     var status by remember(project.id) { mutableStateOf("All edits are local until saved.") }
     val io = remember(project.id) { Executors.newSingleThreadExecutor() }
     val main = remember { Handler(Looper.getMainLooper()) }
@@ -268,31 +286,34 @@ private fun EditorScreen(
                 }
             }
         }
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(document.title, style = MaterialTheme.typography.titleLarge)
+        Text("16:9 slide canvas", style = MaterialTheme.typography.titleMedium)
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val scale = maxWidth.value / 360f
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.White, RoundedCornerShape(10.dp)).border(1.dp, Color.LightGray, RoundedCornerShape(10.dp))) {
                 if (selectedSlide == null || selectedSlide.elements.isEmpty()) {
-                    Text("Blank slide — add a text box to begin.")
-                } else {
-                    selectedSlide.elements.forEach { element ->
-                        Card(modifier = Modifier.fillMaxWidth().clickable {
-                            selectedElementId = element.id
-                            textDraft = element.text.orEmpty()
-                        }) {
-                            Text(
-                                element.text.orEmpty(), modifier = Modifier.padding(14.dp),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                        }
+                    Text("Blank slide", color = Color.DarkGray, modifier = Modifier.align(Alignment.Center))
+                } else selectedSlide.elements.forEach { element ->
+                    val selected = element.id == selectedElementId
+                    Box(Modifier.offset((element.x * scale).dp, (element.y * scale).dp)
+                        .width((element.width * scale).dp).height((element.height * scale).dp)
+                        .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF356AE6) else Color.LightGray, RoundedCornerShape(3.dp))
+                        .clickable {
+                            selectedElementId = element.id; textDraft = element.text.orEmpty()
+                            xDraft = element.x.toString(); yDraft = element.y.toString()
+                            widthDraft = element.width.toString(); heightDraft = element.height.toString()
+                            fontSizeDraft = element.fontSize.toString(); colorDraft = element.color
+                        }.padding(4.dp), contentAlignment = Alignment.CenterStart) {
+                        Text(element.text.orEmpty(),
+                            color = runCatching { Color(android.graphics.Color.parseColor(element.color)) }.getOrDefault(Color.DarkGray),
+                            fontSize = (element.fontSize * scale).coerceIn(8f, 36f).sp,
+                            fontWeight = if (element.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                            textAlign = when (element.alignment) { "center" -> androidx.compose.ui.text.style.TextAlign.Center; "end" -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start })
                     }
                 }
             }
         }
         if (selectedElement != null) {
-            Text("Text inspector", style = MaterialTheme.typography.titleMedium)
+            Text("Object inspector", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = textDraft, onValueChange = { textDraft = it },
                 modifier = Modifier.fillMaxWidth(), label = { Text("Selected text") }
@@ -302,6 +323,34 @@ private fun EditorScreen(
                     .onSuccess { document = session.document; status = "Text updated." }
                     .onFailure { status = it.message ?: "Text update failed." }
             }) { Text("Apply text") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(xDraft, { xDraft = it }, Modifier.weight(1f), label = { Text("X") }, singleLine = true)
+                OutlinedTextField(yDraft, { yDraft = it }, Modifier.weight(1f), label = { Text("Y") }, singleLine = true)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(widthDraft, { widthDraft = it }, Modifier.weight(1f), label = { Text("Width") }, singleLine = true)
+                OutlinedTextField(heightDraft, { heightDraft = it }, Modifier.weight(1f), label = { Text("Height") }, singleLine = true)
+            }
+            Button(onClick = {
+                runCatching { session.updateGeometry(selectedElement.id, xDraft.toFloat(), yDraft.toFloat(), widthDraft.toFloat(), heightDraft.toFloat(), selectedElement.rotation) }
+                    .onSuccess { document = session.document; status = "Object geometry updated." }
+                    .onFailure { status = it.message ?: "Geometry update failed." }
+            }) { Text("Apply position and size") }
+            OutlinedTextField(fontSizeDraft, { fontSizeDraft = it }, Modifier.fillMaxWidth(), label = { Text("Font size (1–256)") }, singleLine = true)
+            OutlinedTextField(colorDraft, { colorDraft = it }, Modifier.fillMaxWidth(), label = { Text("Text color (#RRGGBB)") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    runCatching { session.updateStyle(selectedElement.id, fontSizeDraft.toFloat(), colorDraft, !selectedElement.bold, selectedElement.alignment) }
+                        .onSuccess { document = session.document; status = "Bold setting toggled." }
+                        .onFailure { status = it.message ?: "Style update failed." }
+                }) { Text(if (selectedElement.bold) "Disable bold" else "Bold") }
+                Button(onClick = {
+                    val next = when (selectedElement.alignment) { "start" -> "center"; "center" -> "end"; else -> "start" }
+                    runCatching { session.updateStyle(selectedElement.id, fontSizeDraft.toFloat(), colorDraft, selectedElement.bold, next) }
+                        .onSuccess { document = session.document; status = "Alignment: $next" }
+                        .onFailure { status = it.message ?: "Alignment update failed." }
+                }) { Text("Align: ${selectedElement.alignment}") }
+            }
         }
         Button(
             modifier = Modifier.fillMaxWidth(),
@@ -326,7 +375,10 @@ private fun documentToJson(document: PresentationDocument): JSONObject {
     document.slides.forEach { slide ->
         val elements = JSONArray()
         slide.elements.forEach { element ->
-            elements.put(JSONObject().put("id", element.id).put("type", element.type).put("text", element.text))
+            elements.put(JSONObject().put("id", element.id).put("type", element.type).put("text", element.text)
+                .put("x", element.x.toDouble()).put("y", element.y.toDouble()).put("width", element.width.toDouble())
+                .put("height", element.height.toDouble()).put("rotation", element.rotation.toDouble())
+                .put("fontSize", element.fontSize.toDouble()).put("color", element.color).put("bold", element.bold).put("alignment", element.alignment))
         }
         slides.put(JSONObject().put("id", slide.id).put("elements", elements))
     }
@@ -348,7 +400,12 @@ private fun jsonToDocument(json: JSONObject): PresentationDocument {
             SlideElement(
                 id = element.optString("id"),
                 type = element.optString("type", "text"),
-                text = element.optString("text").takeUnless { it == "null" }
+                text = element.optString("text").takeUnless { it == "null" },
+                x = element.optDouble("x", 24.0).toFloat(), y = element.optDouble("y", 24.0).toFloat(),
+                width = element.optDouble("width", 312.0).toFloat(), height = element.optDouble("height", 80.0).toFloat(),
+                rotation = element.optDouble("rotation", 0.0).toFloat(), fontSize = element.optDouble("fontSize", 24.0).toFloat(),
+                color = element.optString("color", "#202124"), bold = element.optBoolean("bold", false),
+                alignment = element.optString("alignment", "start")
             )
         }
         Slide(id = slideJson.optString("id"), elements = elements)

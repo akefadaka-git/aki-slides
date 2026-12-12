@@ -55,6 +55,24 @@ class PresentationEditorSession(initial: PresentationDocument) {
         }))
     }
 
+    fun updateGeometry(elementId: String, x: Float, y: Float, width: Float, height: Float, rotation: Float) {
+        requireElement(elementId)
+        commit(updateElement(elementId) { it.copy(x = x, y = y, width = width, height = height, rotation = rotation) })
+    }
+
+    fun updateStyle(elementId: String, fontSize: Float, color: String, bold: Boolean, alignment: String) {
+        requireElement(elementId)
+        commit(updateElement(elementId) { it.copy(fontSize = fontSize, color = color, bold = bold, alignment = alignment) })
+    }
+
+    private fun requireElement(id: String) {
+        require(current.slides.any { slide -> slide.elements.any { it.id == id } }) { "Element does not exist" }
+    }
+
+    private fun updateElement(id: String, transform: (SlideElement) -> SlideElement) = current.copy(
+        slides = current.slides.map { slide -> slide.copy(elements = slide.elements.map { if (it.id == id) transform(it) else it }) }
+    )
+
     fun undo(): Boolean = history.undo()
     fun redo(): Boolean = history.redo()
 
