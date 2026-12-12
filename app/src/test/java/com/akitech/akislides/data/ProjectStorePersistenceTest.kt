@@ -51,7 +51,7 @@ class ProjectStorePersistenceTest {
         legacy.version = 1
         legacy.close()
 
-        store = ProjectStore(context, databaseName, root)
+        store = ProjectStore(context, databaseName, root, allowMainThreadQueriesForTests = true)
         val migrated = store!!.listProjects().single()
         assertEquals("legacy-1", migrated.id)
         assertEquals("Legacy deck", migrated.title)
@@ -61,7 +61,7 @@ class ProjectStorePersistenceTest {
     }
 
     @Test fun packageSurvivesRestartAndStaleTempIsNeverPromoted() {
-        store = ProjectStore(context, databaseName, root)
+        store = ProjectStore(context, databaseName, root, allowMainThreadQueriesForTests = true)
         val project = store!!.createProject("Recovery test")
         val document = JSONObject()
             .put("schemaVersion", 1)
@@ -75,7 +75,7 @@ class ProjectStorePersistenceTest {
         store = null
 
         val staleTemp = File(root, ".${project.id}.interrupted.tmp").apply { writeText("partial archive") }
-        store = ProjectStore(context, databaseName, root)
+        store = ProjectStore(context, databaseName, root, allowMainThreadQueriesForTests = true)
         val recovered = store!!.recoverPackage(project.id)
 
         assertNotNull(recovered)
@@ -85,7 +85,7 @@ class ProjectStorePersistenceTest {
     }
 
     @Test fun invalidActivePackageIsNotReturnedAsRecovered() {
-        store = ProjectStore(context, databaseName, root)
+        store = ProjectStore(context, databaseName, root, allowMainThreadQueriesForTests = true)
         val project = store!!.createProject("Damaged package")
         val document = JSONObject().put("schemaVersion", 1).put("id", project.id).put("slides", org.json.JSONArray())
         val saved = store!!.savePackage(project.id, document)
@@ -96,7 +96,7 @@ class ProjectStorePersistenceTest {
     }
 
     @Test fun projectWithoutPackageDoesNotRecover() {
-        store = ProjectStore(context, databaseName, root)
+        store = ProjectStore(context, databaseName, root, allowMainThreadQueriesForTests = true)
         val project = store!!.createProject("Identity")
         val document = JSONObject().put("schemaVersion", 1).put("id", project.id)
         store!!.savePackage(project.id, document)
