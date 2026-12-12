@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -296,6 +297,7 @@ private fun EditorScreen(
         Text("16:9 slide canvas", style = MaterialTheme.typography.titleMedium)
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val scale = maxWidth.value / 360f
+            val density = LocalDensity.current.density
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.White, RoundedCornerShape(10.dp)).border(1.dp, Color.LightGray, RoundedCornerShape(10.dp))) {
                 if (selectedSlide == null || selectedSlide.elements.isEmpty()) {
                     Text("Blank slide", color = Color.DarkGray, modifier = Modifier.align(Alignment.Center))
@@ -306,7 +308,7 @@ private fun EditorScreen(
                     Box(Modifier.offset((dragPosition.x * scale).dp, (dragPosition.y * scale).dp)
                         .width((element.width * scale).dp).height((element.height * scale).dp)
                         .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF356AE6) else Color.LightGray, objectShape)
-                        .pointerInput(element.id, scale) {
+                        .pointerInput(element.id, scale, density) {
                             detectDragGestures(onDragEnd = {
                                 val boundedX = dragPosition.x.coerceIn(0f, (360f - element.width).coerceAtLeast(0f))
                                 val boundedY = dragPosition.y.coerceIn(0f, (202.5f - element.height).coerceAtLeast(0f))
@@ -315,7 +317,7 @@ private fun EditorScreen(
                                     .onFailure { status = it.message ?: "Move failed." }
                             }) { change, amount ->
                                 change.consume()
-                                dragPosition += amount / scale
+                                dragPosition += amount / (scale * density)
                             }
                         }
                         .clickable {
